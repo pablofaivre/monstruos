@@ -1,0 +1,246 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="UTF-8">
+    <title>Vegan Crush - Efecto Tribuna</title>
+    <style>
+        body { margin: 0; background: #111; display: flex; justify-content: center; align-items: center; height: 100vh; color: white; font-family: sans-serif; user-select: none; }
+        
+        #canvas { position: relative; width: 600px; height: 550px; overflow: hidden; border: 2px solid #444; background: #1a1a1a; display: flex; flex-direction: column; align-items: center; justify-content: center; }
+        
+        #marcador { margin-bottom: 25px; font-size: 24px; font-weight: bold; text-shadow: 2px 2px 4px rgba(0,0,0,0.8); letter-spacing: 1px; }
+        #marcador span { color: #ffd43b; }
+
+        #grilla { 
+            position: relative;
+            width: 392px;  
+            height: 392px; 
+            background: #222; 
+            padding: 8px; 
+            border-radius: 12px;
+            box-shadow: 0 15px 35px rgba(0,0,0,0.8);
+        }
+
+        .ficha {
+            position: absolute;
+            width: 68px;  
+            height: 68px;
+            cursor: grab;
+            margin-left: -6px;
+            margin-top: -6px;
+            pointer-events: auto; 
+            transition: top 0.3s cubic-bezier(0.38, 0.1, 0.34, 1.2), left 0.2s ease-out;
+        }
+
+        .verdura-img {
+            position: absolute;
+            width: 100%;
+            height: 160%; 
+            bottom: 0;    
+            background-size: 100% auto;      
+            background-repeat: no-repeat;
+            background-position: center bottom; 
+            transform-origin: center bottom; 
+            z-index: 2; 
+            pointer-events: none; 
+            transition: transform 0.2s ease-out, filter 0.2s ease-out;
+        }
+
+        /* EFECTO TRIBUNA */
+        @keyframes saltito {
+            0%, 100% { transform: translateY(0); }
+            50% { transform: translateY(-4px); }
+        }
+        .verdura-saltarina { animation: saltito 0.3s ease-in-out infinite; }
+
+        .explosion-coliflor {
+            position: absolute;
+            width: 256px;  height: 256px; z-index: 99999; pointer-events: none; 
+            background-image: url('explosion.png'); background-repeat: no-repeat; background-size: auto 100%; 
+            transform-origin: center center;
+            animation: estallidoColiflor 0.78s steps(12) forwards;
+        }
+        @keyframes estallidoColiflor { from { background-position: 0% 0%; } to { background-position: 100% 0%; } }
+
+        .falsa-sombra {
+            position: absolute;
+            width: 48px;  height: 16px; 
+            background: radial-gradient(ellipse at center, rgba(0,0,0,0.65) 0%, rgba(0,0,0,0) 70%);
+            bottom: -4px; left: 50%; transform: translateX(-50%); 
+            z-index: 1; pointer-events: none;
+        }
+
+        .ficha:active { cursor: grabbing; }
+        .ficha.arrastrando { z-index: 9999 !important; }
+        .ficha.arrastrando .verdura-img { transform: scale(1.35); filter: drop-shadow(0px 12px 14px rgba(0,0,0,0.65)); }
+        .ficha.arrastrando .falsa-sombra { bottom: -22px; width: 32px; opacity: 0.2; transform: translateX(-50%) scale(1.4); }
+        .ficha.destruyendo { transform: scale(0) !important; opacity: 0; transition: transform 0.2s ease-in, opacity 0.2s ease-in !important; }
+
+        .tomate { background-image: url('tomate.png'); }
+        .champinon { background-image: url('champinon.png'); }
+        .brocoli { background-image: url('brocoli.png'); }
+        .berenjena { background-image: url('berenjena.png'); }
+        .limon { background-image: url('limoncito_000.png'); } 
+        #bloqueo-pantalla { display: none; position: absolute; width: 100%; height: 100%; top: 0; left: 0; z-index: 10000; cursor: wait; }
+    </style>
+</head>
+<body>
+    <div id="canvas">
+        <div id="bloqueo-pantalla"></div>
+        <div id="marcador">PUNTOS: <span id="puntos-txt">0</span></div>
+        <div id="grilla"></div>
+    </div>
+
+    <script>
+        const ANCHO = 7; const TOTAL_TIPOS = 5; const TAMANO_CASILLERO = 56; const OFFSET_PADDING = 8;
+        const TIPOS_VEGETALES = ['tomate', 'champinon', 'brocoli', 'berenjena', 'limon'];
+        let matrizLogica = [], matrizVisual = [], datosOrganicos = [], puntos = 0, contextoAudioIniciado = false;
+        let fichaActiva = null, estaArrastrando = false, inicioX = 0, inicioY = 0, mouseInicioX = 0, mouseInicioY = 0;
+        const grillaDOM = document.getElementById('grilla'), puntosTxtDOM = document.getElementById('puntos-txt'), bloqueoDOM = document.getElementById('bloqueo-pantalla');
+
+        function crearTablero() {
+            grillaDOM.innerHTML = '';
+            matrizLogica = []; matrizVisual = []; datosOrganicos = [];
+            for (let i = 0; i < ANCHO * ANCHO; i++) {
+                let tipoAleatorio;
+                do { tipoAleatorio = Math.floor(Math.random() * TOTAL_TIPOS); } while (comprobarComboInicial(i, tipoAleatorio));
+                matrizLogica.push(tipoAleatorio);
+                datosOrganicos.push({ desvioY: Math.floor(Math.random() * 4) - 2 });
+                const ficha = document.createElement('div');
+                ficha.className = `ficha`; ficha.setAttribute('data-id', i);
+                const sombra = document.createElement('div'); sombra.className = 'falsa-sombra';
+                const verdura = document.createElement('div'); verdura.className = `verdura-img ${TIPOS_VEGETALES[tipoAleatorio]}`;
+                ficha.appendChild(sombra); ficha.appendChild(verdura);
+                ficha.addEventListener('mousedown', iniciarArrastre);
+                ficha.addEventListener('touchstart', iniciarArrastre, { passive: false });
+                grillaDOM.appendChild(ficha);
+                matrizVisual.push(ficha);
+            }
+            actualizarPosicionesVisuales();
+        }
+
+        // --- LÓGICA DE JUEGO (Mantenida intacta) ---
+        function comprobarComboInicial(id, tipo) {
+            let x = id % ANCHO; let y = Math.floor(id / ANCHO);
+            if (x >= 2 && matrizLogica[id - 1] === tipo && matrizLogica[id - 2] === tipo) return true;
+            if (y >= 2 && matrizLogica[id - ANCHO] === tipo && matrizLogica[id - (ANCHO * 2)] === tipo) return true;
+            return false;
+        }
+
+        function iniciarArrastre(e) {
+            if (bloqueoDOM.style.display === 'block') return;
+            e.preventDefault();
+            fichaActiva = e.target.closest('.ficha');
+            if (!fichaActiva) return;
+            estaArrastrando = true;
+            const paginaX = e.type.includes('touch') ? e.touches[0].pageX : e.pageX;
+            const paginaY = e.type.includes('touch') ? e.touches[0].pageY : e.pageY;
+            mouseInicioX = paginaX; mouseInicioY = paginaY;
+            inicioX = parseFloat(fichaActiva.style.left); inicioY = parseFloat(fichaActiva.style.top);
+            fichaActiva.classList.add('arrastrando');
+            document.addEventListener('mousemove', moverFicha); document.addEventListener('touchmove', moverFicha, { passive: false });
+            document.addEventListener('mouseup', soltarFicha); document.addEventListener('touchend', soltarFicha);
+        }
+
+        function moverFicha(e) {
+            if (!estaArrastrando || !fichaActiva) return;
+            const paginaX = e.type.includes('touch') ? e.touches[0].pageX : e.pageX;
+            const paginaY = e.type.includes('touch') ? e.touches[0].pageY : e.pageY;
+            fichaActiva.style.left = `${inicioX + (paginaX - mouseInicioX)}px`;
+            fichaActiva.style.top = `${inicioY + (paginaY - mouseInicioY)}px`;
+        }
+
+        function soltarFicha(e) {
+            if (!estaArrastrando || !fichaActiva) return;
+            estaArrastrando = false;
+            document.removeEventListener('mousemove', moverFicha); document.removeEventListener('touchmove', moverFicha);
+            document.removeEventListener('mouseup', soltarFicha); document.removeEventListener('touchend', soltarFicha);
+            fichaActiva.classList.remove('arrastrando');
+            const idOrigen = parseInt(fichaActiva.getAttribute('data-id'));
+            let finalLeft = parseFloat(fichaActiva.style.left); let finalTop = parseFloat(fichaActiva.style.top);
+            let colDestino = Math.round((finalLeft - OFFSET_PADDING) / TAMANO_CASILLERO);
+            let filaDestino = Math.round((finalTop - OFFSET_PADDING) / TAMANO_CASILLERO);
+            colDestino = Math.max(0, Math.min(ANCHO - 1, colDestino));
+            filaDestino = Math.max(0, Math.min(ANCHO - 1, filaDestino));
+            let idDestino = filaDestino * ANCHO + colDestino;
+            if (Math.abs(idOrigen - idDestino) === 1 || Math.abs(idOrigen - idDestino) === ANCHO) {
+                bloqueoDOM.style.display = 'block';
+                intercambiarFichas(idOrigen, idDestino);
+            } else { actualizarPosicionesVisuales(); }
+            fichaActiva = null;
+        }
+
+        function intercambiarFichas(id1, id2) {
+            [matrizLogica[id1], matrizLogica[id2]] = [matrizLogica[id2], matrizLogica[id1]];
+            [matrizVisual[id1], matrizVisual[id2]] = [matrizVisual[id2], matrizVisual[id1]];
+            [datosOrganicos[id1], datosOrganicos[id2]] = [datosOrganicos[id2], datosOrganicos[id1]];
+            actualizarPosicionesVisuales();
+            setTimeout(() => { if (!chequearMatches()) { [matrizLogica[id1], matrizLogica[id2]] = [matrizLogica[id2], matrizLogica[id1]]; [matrizVisual[id1], matrizVisual[id2]] = [matrizVisual[id2], matrizVisual[id1]]; [datosOrganicos[id1], datosOrganicos[id2]] = [datosOrganicos[id2], datosOrganicos[id1]]; actualizarPosicionesVisuales(); bloqueoDOM.style.display = 'none'; } else { setTimeout(procesarBucleJuego, 250); } }, 250);
+        }
+
+        function chequearMatches() {
+            let marcasDestruccion = evaluarTodaLaGrilla();
+            if (marcasDestruccion.size > 0) {
+                puntos += marcasDestruccion.size * 10; puntosTxtDOM.innerText = puntos;
+                marcasDestruccion.forEach(idx => {
+                    if (matrizVisual[idx]) {
+                        let fichaAEliminar = matrizVisual[idx];
+                        const fx = document.createElement('div'); fx.className = 'explosion-coliflor';
+                        fx.style.left = `calc(${fichaAEliminar.style.left} + 34px - 128px)`; fx.style.top = `calc(${fichaAEliminar.style.top} + 34px - 128px)`;
+                        grillaDOM.appendChild(fx); setTimeout(() => fx.remove(), 780);
+                        fichaAEliminar.classList.add('destruyendo'); setTimeout(() => fichaAEliminar.remove(), 200);
+                    }
+                    matrizLogica[idx] = null; matrizVisual[idx] = null;
+                });
+                return true;
+            }
+            return false;
+        }
+
+        function evaluarTodaLaGrilla() {
+            let set = new Set();
+            for (let r = 0; r < ANCHO; r++) { for (let c = 0; c < ANCHO - 2; c++) { let idx = r * ANCHO + c; if (matrizLogica[idx] !== null && matrizLogica[idx] === matrizLogica[idx+1] && matrizLogica[idx] === matrizLogica[idx+2]) { set.add(idx); set.add(idx+1); set.add(idx+2); } } }
+            for (let c = 0; c < ANCHO; c++) { for (let r = 0; r < ANCHO - 2; r++) { let idx = r * ANCHO + c; if (matrizLogica[idx] !== null && matrizLogica[idx] === matrizLogica[idx+ANCHO] && matrizLogica[idx] === matrizLogica[idx+(ANCHO*2)]) { set.add(idx); set.add(idx+ANCHO); set.add(idx+(ANCHO*2)); } } }
+            return set;
+        }
+
+        function aplicarGravedad() {
+            let huboCambios = false;
+            for (let c = 0; c < ANCHO; c++) {
+                for (let r = ANCHO - 1; r >= 0; r--) {
+                    if (matrizLogica[r * ANCHO + c] === null) {
+                        for (let k = r - 1; k >= 0; k--) {
+                            if (matrizLogica[k * ANCHO + c] !== null) {
+                                matrizLogica[r * ANCHO + c] = matrizLogica[k * ANCHO + c]; matrizVisual[r * ANCHO + c] = matrizVisual[k * ANCHO + c];
+                                matrizLogica[k * ANCHO + c] = null; matrizVisual[k * ANCHO + c] = null;
+                                huboCambios = true; break;
+                            }
+                        }
+                    }
+                }
+            }
+            return huboCambios;
+        }
+
+        function procesarBucleJuego() { if (aplicarGravedad()) { actualizarPosicionesVisuales(); setTimeout(() => { if (chequearMatches()) { setTimeout(procesarBucleJuego, 250); } else { bloqueoDOM.style.display = 'none'; } }, 280); } else { bloqueoDOM.style.display = 'none'; } }
+
+        function actualizarPosicionesVisuales() {
+            for (let i = 0; i < matrizVisual.length; i++) {
+                if (matrizVisual[i]) {
+                    if (matrizVisual[i] === fichaActiva) continue;
+                    let x = i % ANCHO; let y = Math.floor(i / ANCHO);
+                    matrizVisual[i].style.left = `${x * TAMANO_CASILLERO + OFFSET_PADDING}px`;
+                    matrizVisual[i].style.top = `${y * TAMANO_CASILLERO + OFFSET_PADDING + datosOrganicos[i].desvioY}px`;
+                    matrizVisual[i].style.zIndex = (y + 1) * 10;
+                    const verduraDiv = matrizVisual[i].querySelector('.verdura-img');
+                    if (verduraDiv) {
+                        verduraDiv.classList.add('verdura-saltarina');
+                        verduraDiv.style.animationDelay = `${(i * 0.15) % 2}s`;
+                    }
+                }
+            }
+        }
+        crearTablero();
+    </script>
+</body>
+</html>
